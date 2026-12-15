@@ -1,0 +1,208 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PolicyStatus { ACTIVE EXPIRED CANCELLED PENDING }
+enum RenewalStatus { TODO CONTACTED QUOTED WAITING RENEWED NOT_RENEWED }
+enum ClaimStatus { REPORTED INVESTIGATING DOCUMENTS_PENDING APPROVED PAID CLOSED REJECTED }
+enum LineDeliveryStatus { SENT FAILED }
+
+model Customer {
+  id          String   @id @default(cuid())
+  name        String
+  phone       String?
+  email       String?
+  address     String?
+  nationalId  String?  // Sensitive: encrypt at rest before production use.
+  lineUserId  String?  @unique
+  lineBindingCode String? @unique
+  lineBindingExpiresAt DateTime?
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  vehicles    Vehicle[]
+  policies    Policy[]
+  claims      Claim[]
+  @@index([name])
+  @@index([phone])
+}
+
+model Vehicle {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  plate       String
+  make        String?
+  model       String?
+  year        Int?
+  kind        String   @default("汽車")
+  policies    Policy[]
+  claims      Claim[]
+  @@unique([plate])
+  @@index([customerId])
+}
+
+model Policy {
+  id            String       @id @default(cuid())
+  policyNo      String?
+  customerId    String
+  customer      Customer     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  vehicleId     String?
+  vehicle       Vehicle?     @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  insurer       String
+  productType   String
+  startDate     DateTime
+  endDate       DateTime
+  premium       Decimal      @db.Decimal(12,2)
+  insuredAmount Decimal?     @db.Decimal(14,2)
+  status        PolicyStatus @default(ACTIVE)
+  coverageNotes String?
+  paymentStatus String?
+  documentUrl   String?
+  renewalStatus RenewalStatus @default(TODO)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  coverages     PolicyCoverage[]
+  claims        Claim[]
+  reminders     ReminderLog[]
+  renewalTasks  RenewalTask[]
+  @@index([endDate, status])
+  @@index([customerId])
+  @@index([productType])
+}
+
+model PolicyCoverage {
+  id          String @id @default(cuid())
+  policyId    String
+  policy      Policy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  item        String
+  limitText   String?
+  deductible  String?
+  notes       String?
+}
+
+model Claim {
+  id              String      @id @default(cuid())
+  caseNo          String      @unique
+  customerId      String
+  customer        Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  policyId        String?
+  policy          Policy?     @relation(fields: [policyId], references: [id], onDelete: SetNull)
+  vehicleId       String?
+  vehicle         Vehicle?    @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  accidentAt      DateTime
+  location        String?
+  incidentType    String
+  description     String?
+  liabilityRatio  String?
+  claimedAmount   Decimal?    @db.Decimal(12,2)
+  approvedAmount  Decimal?    @db.Decimal(12,2)
+  paidAmount      Decimal?    @db.Decimal(12,2)
+  status          ClaimStatus @default(REPORTED)
+  insurerCaseNo   String?
+  handlerNotes    String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  documents       ClaimDocument[]
+  payments        ClaimPayment[]
+  @@index([customerId, accidentAt])
+  @@index([status])
+}
+
+model ClaimDocument {
+  id        String @id @default(cuid())
+  claimId   String
+  claim     Claim  @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  fileName  String
+  fileUrl   String
+  mimeType  String?
+  createdAt DateTime @default(now())
+}
+
+model ClaimPayment {
+  id          String   @id @default(cuid())
+  claimId     String
+  claim       Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  amount      Decimal  @db.Decimal(12,2)
+  paidAt      DateTime?
+  description String?
+}
+
+model RenewalTask {
+  id          String        @id @default(cuid())
+  policyId    String
+  policy      Policy        @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  dueDate     DateTime
+  status      RenewalStatus @default(TODO)
+  note        String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  @@index([dueDate, status])
+}
+
+model LineGroup {
+  id          String   @id @default(cuid())
+  groupId     String   @unique
+  groupName   String?
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+model ReminderLog {
+  id            String @id @default(cuid())
+  policyId      String
+  policy        Policy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  daysBefore    Int
+  targetDate    DateTime
+  sentAt        DateTime @default(now())
+  status        LineDeliveryStatus
+  lineMessageId String?
+  error         String?
+  @@unique([policyId, daysBefore, targetDate])
+  @@index([sentAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  action    String
+  entity    String
+  entityId  String?
+  detail    String?
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+}
+
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+enum TaskPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model AssistantTask {
+  id          String       @id @default(cuid())
+  title       String
+  details     String?
+  category    String       @default("一般")
+  dueAt       DateTime?
+  priority    TaskPriority @default(NORMAL)
+  status      TaskStatus   @default(TODO)
+  source      String       @default("web")
+  customerId  String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  @@index([dueAt, status])
+  @@index([status, priority])
+}

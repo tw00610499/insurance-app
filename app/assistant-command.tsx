@@ -1,0 +1,10 @@
+"use client";
+import {useState} from "react";
+type SR = {lang:string;continuous:boolean;interimResults:boolean;onresult:((e:any)=>void)|null;onerror:((e:any)=>void)|null;onend:(()=>void)|null;start:()=>void;stop:()=>void};
+declare global { interface Window { SpeechRecognition?: new()=>SR; webkitSpeechRecognition?: new()=>SR } }
+export function AssistantCommand(){
+ const [text,setText]=useState(""); const [busy,setBusy]=useState(false); const [msg,setMsg]=useState(""); const [listening,setListening]=useState(false);
+ async function submit(){if(!text.trim())return;setBusy(true);setMsg("");try{const r=await fetch("/api/tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({command:text})});const d=await r.json();if(!r.ok)throw new Error(d.error||"建立失敗");setMsg(`已建立待辦：${d.task.title}`);setText("");window.location.reload();}catch(e:any){setMsg(e.message||"發生錯誤");}finally{setBusy(false)}}
+ function voice(){const C=window.SpeechRecognition||window.webkitSpeechRecognition;if(!C){setMsg("此瀏覽器不支援語音辨識，請改用 Chrome 或 Edge，或直接打字。");return;}const rec=new C();rec.lang="zh-TW";rec.continuous=false;rec.interimResults=false;rec.onresult=(e:any)=>setText(v=>v+(v?" ":"")+e.results[0][0].transcript);rec.onerror=()=>setMsg("語音辨識未成功，請再試一次或改用打字。");rec.onend=()=>setListening(false);setListening(true);rec.start();}
+ return <section className="card assistant"><div className="row"><div><div className="eyebrow">你的 AI 工作入口</div><h2>有事情，直接交代我</h2></div><span className="badge success">語音＋文字</span></div><p className="muted">例如：「明天下午三點提醒我打給陳先生，討論車險續保。」目前先將交辦內容建立為待辦，日期及客戶關聯可再確認。</p><textarea value={text} onChange={e=>setText(e.target.value)} rows={3} placeholder="輸入或用語音說出要交辦的事情……"/><div className="actions"><button className="btn" type="button" onClick={voice}>{listening?"正在聆聽…":"🎙️ 語音交辦"}</button><button className="btn primary" type="button" disabled={busy||!text.trim()} onClick={submit}>{busy?"處理中…":"建立待辦"}</button></div>{msg&&<p className="notice">{msg}</p>}</section>
+}
